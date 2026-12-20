@@ -6,6 +6,37 @@
     <title>PEI to Glace Bay • Road Trip Weather & Camera Monitor</title>
     <!-- Tailwind CSS -->
     <script src="https://cdn.tailwindcss.com"></script>
+    <!-- Nearest Hotel Hub Modal -->
+    <div id="hotelModal" class="hidden fixed inset-0 z-[2000] bg-slate-950/75 backdrop-blur-sm flex items-center justify-center p-4" onclick="if(event.target === this) closeHotelModal()">
+        <div class="w-full max-w-xl rounded-2xl bg-white dark:bg-slate-900 border border-slate-200 dark:border-slate-800 shadow-2xl overflow-hidden flex flex-col">
+            <div class="px-4 py-3 border-b border-slate-200 dark:border-slate-800 flex items-center justify-between gap-3">
+                <div class="min-w-0">
+                    <span class="text-[11px] font-bold uppercase tracking-wider text-amber-600 dark:text-amber-400">Safe Overnight Hub</span>
+                    <h3 id="hotelModalTitle" class="text-sm sm:text-base font-bold truncate">Hotel Hub</h3>
+                    <p id="hotelModalMeta" class="text-[11px] text-slate-500 dark:text-slate-400 mt-0.5"></p>
+                </div>
+                <button onclick="closeHotelModal()" class="p-1.5 rounded-lg bg-slate-100 hover:bg-slate-200 dark:bg-slate-800 dark:hover:bg-slate-700 transition cursor-pointer" aria-label="Close">
+                    <i data-lucide="x" class="w-4 h-4"></i>
+                </button>
+            </div>
+            <div class="p-4 flex flex-col gap-3 max-h-[65vh] overflow-y-auto">
+                <p id="hotelModalNotes" class="text-xs text-slate-600 dark:text-slate-300"></p>
+                <div id="hotelModalList" class="flex flex-col gap-2"></div>
+                <p class="text-[11px] text-slate-500 dark:text-slate-400">
+                    Static pages cannot pull live room inventory; listed rates are typical CAD starting ranges and vary by date and availability.
+                </p>
+            </div>
+            <div class="px-4 py-2.5 border-t border-slate-200 dark:border-slate-800 flex flex-wrap items-center justify-between gap-2 text-xs">
+                <button onclick="zoomToNearestHotel()" class="px-3 py-1.5 rounded-lg bg-slate-100 hover:bg-slate-200 dark:bg-slate-800 dark:hover:bg-slate-700 font-semibold transition cursor-pointer">
+                    Zoom to Hub on Map
+                </button>
+                <a id="hotelModalSearchLink" href="#" target="_blank" rel="noopener" class="inline-flex items-center gap-1.5 px-3 py-1.5 rounded-lg bg-amber-500 hover:bg-amber-600 text-white font-semibold transition">
+                    Check Live Rates <i data-lucide="external-link" class="w-3.5 h-3.5"></i>
+                </a>
+            </div>
+        </div>
+    </div>
+
     <script>
         tailwind.config = {
             darkMode: 'class',
@@ -236,11 +267,14 @@
                             <div id="statDistRemaining" class="text-base font-bold text-slate-900 dark:text-white mt-0.5">-- km</div>
                             <div id="statEtaRemaining" class="text-[11px] text-slate-500 dark:text-slate-400">~ -- hr -- min</div>
                         </div>
-                        <div class="p-2.5 rounded-xl bg-slate-50 dark:bg-slate-800/60">
-                            <div class="text-[11px] text-slate-500 dark:text-slate-400">Nearest Safe Hotel Hub</div>
+                        <button type="button" onclick="openNearestHotelModal()" class="text-left p-2.5 rounded-xl bg-slate-50 dark:bg-slate-800/60 hover:bg-amber-50/70 dark:hover:bg-amber-950/30 border border-transparent hover:border-amber-400/70 transition cursor-pointer group">
+                            <div class="flex items-center justify-between gap-1">
+                                <div class="text-[11px] text-slate-500 dark:text-slate-400">Nearest Safe Hotel Hub</div>
+                                <span class="text-[10px] font-semibold text-amber-600 dark:text-amber-400 group-hover:underline">Hotels &rarr;</span>
+                            </div>
                             <div id="statNearestHotel" class="text-sm font-bold text-amber-600 dark:text-amber-400 mt-0.5 truncate">--</div>
                             <div id="statNearestHotelDist" class="text-[11px] text-slate-500 dark:text-slate-400">-- km away</div>
-                        </div>
+                        </button>
                     </div>
                 </div>
 
@@ -401,10 +435,56 @@
         ];
 
         const HOTEL_HUBS = [
-            { name: 'Aulac / Amherst Hotels', coords: [45.8333, -64.2000], notes: 'Comfort Inn, Super 8, Wandlyn Inn right off Hwy 104 / TCH.' },
-            { name: 'Truro Hotel Hub', coords: [45.3647, -63.2799], notes: 'Inn on Prince, Best Western, Hampton Inn. Best stop before or after Cobequid Pass.' },
-            { name: 'Antigonish Hotel Hub', coords: [45.6225, -61.9912], notes: 'Claymore Inn, Maritime Inn, Microtel right on Hwy 104.' },
-            { name: 'Port Hawkesbury / Causeway', coords: [45.6214, -61.3635], notes: 'Maritime Inn Port Hawkesbury. Ideal stop if Canso Causeway winds are severe.' }
+            {
+                name: 'Aulac / Amherst Hotels',
+                coords: [45.8333, -64.2000],
+                notes: 'Comfort Inn, Super 8, Wandlyn Inn right off Hwy 104 / TCH.',
+                priceHint: 'Typical ~CA$120–$230+/night (varies by date)',
+                searchUrl: 'https://www.expedia.ca/Amherst-Hotels.d6364.Travel-Guide-Hotels',
+                hotels: [
+                    { name: 'Comfort Inn Amherst', price: 'CA$130–$210+' },
+                    { name: 'Super 8 by Wyndham Amherst', price: 'CA$130–$220+' },
+                    { name: 'Travelodge by Wyndham Amherst', price: 'CA$120–$170+' },
+                    { name: 'Amherst Wandlyn Inn', price: 'Check dates' }
+                ]
+            },
+            {
+                name: 'Truro Hotel Hub',
+                coords: [45.3647, -63.2799],
+                notes: 'Inn on Prince, Best Western, Hampton Inn. Best stop before or after Cobequid Pass.',
+                priceHint: 'Typical ~CA$120–$225+/night (varies by date)',
+                searchUrl: 'https://www.expedia.ca/Truro-Hotels.d7164.Travel-Guide-Hotels',
+                hotels: [
+                    { name: 'Inn on Prince', price: 'CA$120–$160+' },
+                    { name: 'Comfort Inn Truro', price: 'CA$155+' },
+                    { name: 'Super 8 by Wyndham Truro', price: 'CA$155+' },
+                    { name: 'Hampton Inn & Suites Truro', price: 'CA$125–$195+' },
+                    { name: 'Best Western Glengarry', price: 'CA$220+' }
+                ]
+            },
+            {
+                name: 'Antigonish Hotel Hub',
+                coords: [45.6225, -61.9912],
+                notes: 'Claymore Inn, Maritime Inn, Microtel right on Hwy 104.',
+                priceHint: 'Typical ~CA$125–$205+/night (varies by date)',
+                searchUrl: 'https://www.expedia.ca/Antigonish-Hotels.d5942.Travel-Guide-Hotels',
+                hotels: [
+                    { name: 'Microtel Inn & Suites Antigonish', price: 'Check dates' },
+                    { name: 'Maritime Inn Antigonish', price: 'Check dates' },
+                    { name: 'Claymore Inn & Suites', price: 'Check dates' },
+                    { name: 'Coastal Inn Antigonish', price: 'Check dates' }
+                ]
+            },
+            {
+                name: 'Port Hawkesbury / Causeway',
+                coords: [45.6214, -61.3635],
+                notes: 'Maritime Inn Port Hawkesbury. Ideal stop if Canso Causeway winds are severe.',
+                priceHint: 'Check live dates',
+                searchUrl: 'https://www.google.com/travel/hotels/Port%20Hawkesbury',
+                hotels: [
+                    { name: 'Maritime Inn Port Hawkesbury', price: 'Check dates' }
+                ]
+            }
         ];
 
         const HIGHWAY_CAMS = [
@@ -436,7 +516,7 @@
         ];
 
         // --- 2. Map Initialization ---
-        let map, routeLine, daughterMarker;
+        let map, routeLine, daughterMarker, nearestHotelHub = HOTEL_HUBS[0], nearestHotelDistKm = 0;
         let currentDaughterPos = [46.2155, -63.7362]; // Default: Confederation Bridge
 
         function initMap() {
@@ -557,8 +637,10 @@
                     nearestHotel = hub;
                 }
             });
+            nearestHotelHub = nearestHotel;
+            nearestHotelDistKm = Math.round(minHotelDist * 1.18);
             document.getElementById('statNearestHotel').textContent = nearestHotel.name.replace(' Hotel Hub', '');
-            document.getElementById('statNearestHotelDist').textContent = `~${Math.round(minHotelDist * 1.18)} km away`;
+            document.getElementById('statNearestHotelDist').textContent = `~${nearestHotelDistKm} km away`;
 
             // Next 3 Highway Cameras ahead (closest by distance east/south along route)
             const camsWithDist = HIGHWAY_CAMS.map(cam => ({
@@ -859,6 +941,37 @@
 
         function toggleTheme() {
             document.documentElement.classList.toggle('dark');
+        }
+
+
+        function openNearestHotelModal() {
+            const hub = nearestHotelHub || HOTEL_HUBS[0];
+            document.getElementById('hotelModalTitle').textContent = hub.name;
+            document.getElementById('hotelModalMeta').textContent = `${hub.priceHint || 'Check live dates'} • ~${nearestHotelDistKm} km away`;
+            document.getElementById('hotelModalNotes').textContent = hub.notes;
+            document.getElementById('hotelModalSearchLink').href = hub.searchUrl || 'https://www.google.com/travel/hotels';
+
+            const listEl = document.getElementById('hotelModalList');
+            const hotels = hub.hotels || [];
+            listEl.innerHTML = hotels.map(h => `
+                <div class="flex items-center justify-between gap-3 p-3 rounded-xl bg-slate-50 dark:bg-slate-800/70 border border-slate-200/70 dark:border-slate-700/70">
+                    <div class="text-xs font-bold text-slate-900 dark:text-slate-100">${h.name}</div>
+                    <div class="text-xs font-semibold text-amber-600 dark:text-amber-400 shrink-0">${h.price || 'Check dates'}</div>
+                </div>
+            `).join('');
+
+            document.getElementById('hotelModal').classList.remove('hidden');
+            lucide.createIcons();
+        }
+
+        function closeHotelModal() {
+            document.getElementById('hotelModal').classList.add('hidden');
+        }
+
+        function zoomToNearestHotel() {
+            const hub = nearestHotelHub || HOTEL_HUBS[0];
+            closeHotelModal();
+            map.setView(hub.coords, 12);
         }
 
         // Boot App
