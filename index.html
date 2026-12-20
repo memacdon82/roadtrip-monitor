@@ -132,7 +132,7 @@
                     <span class="w-2 h-2 rounded-full bg-emerald-500 animate-pulse"></span>
                     Weather: Loading...
                 </span>
-                <button onclick="fetchAllWeather()" title="Refresh Live Weather" class="inline-flex items-center gap-1.5 text-xs font-semibold px-3 py-2 rounded-lg bg-blue-600 hover:bg-blue-700 text-white transition cursor-pointer">
+                <button onclick="fetchAllWeather(); fetchLiveRadar();" title="Refresh Live Weather" class="inline-flex items-center gap-1.5 text-xs font-semibold px-3 py-2 rounded-lg bg-blue-600 hover:bg-blue-700 text-white transition cursor-pointer">
                     <i data-lucide="refresh-cw" class="w-3.5 h-3.5" id="refreshIcon"></i>
                     <span class="hidden sm:inline">Refresh Weather</span>
                 </button>
@@ -335,9 +335,16 @@
                             <span class="inline-flex items-center gap-1.5 font-medium"><span class="w-2.5 h-2.5 rounded-full bg-amber-500"></span> Safe Hotel Hub</span>
                             <span class="inline-flex items-center gap-1.5 font-medium"><span class="w-2.5 h-2.5 rounded-full bg-violet-500"></span> Route Stop (A/B/C)</span>
                         </div>
-                        <button onclick="fitRouteBounds()" class="text-xs font-semibold text-blue-600 dark:text-blue-400 hover:underline cursor-pointer">
-                            Reset Map View
-                        </button>
+                        <div class="flex items-center gap-3">
+                            <button id="radarToggleBtn" onclick="toggleLiveRadar()" class="inline-flex items-center gap-1.5 px-2.5 py-1 rounded-lg bg-sky-600 hover:bg-sky-700 text-white font-semibold transition cursor-pointer">
+                                <i data-lucide="radar" class="w-3.5 h-3.5"></i>
+                                <span id="radarToggleText">Radar: On</span>
+                            </button>
+                            <span id="radarTimestamp" class="hidden sm:inline text-[11px] text-slate-500 dark:text-slate-400">Loading radar...</span>
+                            <button onclick="fitRouteBounds()" class="text-xs font-semibold text-blue-600 dark:text-blue-400 hover:underline cursor-pointer">
+                                Reset Map View
+                            </button>
+                        </div>
                     </div>
                     <div id="map" class="w-full h-[420px] sm:h-[490px] z-10"></div>
                 </div>
@@ -984,11 +991,66 @@
             map.setView(hub.coords, 12);
         }
 
+
+        // --- 5. Live RainViewer Radar Overlay ---
+        let radarLayer = null;
+        let radarEnabled = true;
+
+        async function fetchLiveRadar() {
+            const tsEl = document.getElementById('radarTimestamp');
+            try {
+                const res = await fetch('https://api.rainviewer.com/public/weather-maps.json');
+                const data = await res.json();
+                const past = (data.radar && data.radar.past) || [];
+                if (!past.length) {
+                    if (tsEl) tsEl.textContent = 'Radar unavailable';
+                    return;
+                }
+                const latest = past[past.length - 1];
+                const tileUrl = `${data.host}${latest.path}/256/{z}/{x}/{y}/2/1_1.png`;
+
+                if (radarLayer) {
+                    map.removeLayer(radarLayer);
+                }
+                radarLayer = L.tileLayer(tileUrl, {
+                    opacity: 0.55,
+                    zIndex: 5,
+                    attribution: '&copy; RainViewer'
+                });
+                if (radarEnabled) {
+                    radarLayer.addTo(map);
+                }
+                const timeStr = new Date(latest.time * 1000).toLocaleTimeString([], { hour: '2-digit', minute: '2-digit' });
+                if (tsEl) tsEl.textContent = `Radar: ${timeStr}`;
+            } catch (err) {
+                console.error('Radar fetch failed:', err);
+                if (tsEl) tsEl.textContent = 'Radar offline';
+            }
+        }
+
+        function toggleLiveRadar() {
+            radarEnabled = !radarEnabled;
+            const btn = document.getElementById('radarToggleBtn');
+            const txt = document.getElementById('radarToggleText');
+            if (radarEnabled) {
+                if (radarLayer) radarLayer.addTo(map);
+                btn.classList.remove('bg-slate-200', 'dark:bg-slate-700', 'text-slate-700', 'dark:text-slate-200');
+                btn.classList.add('bg-sky-600', 'hover:bg-sky-700', 'text-white');
+                txt.textContent = 'Radar: On';
+            } else {
+                if (radarLayer) map.removeLayer(radarLayer);
+                btn.classList.remove('bg-sky-600', 'hover:bg-sky-700', 'text-white');
+                btn.classList.add('bg-slate-200', 'dark:bg-slate-700', 'text-slate-700', 'dark:text-slate-200');
+                txt.textContent = 'Radar: Off';
+            }
+        }
+
         // Boot App
         window.onload = function () {
             lucide.createIcons();
             initMap();
             fetchAllWeather();
+            fetchLiveRadar();
         };
     </script>
 </body>
