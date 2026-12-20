@@ -334,8 +334,17 @@
                             <span class="inline-flex items-center gap-1.5 font-medium"><span class="w-2.5 h-2.5 rounded-full bg-emerald-500"></span> Highway Cam</span>
                             <span class="inline-flex items-center gap-1.5 font-medium"><span class="w-2.5 h-2.5 rounded-full bg-amber-500"></span> Safe Hotel Hub</span>
                             <span class="inline-flex items-center gap-1.5 font-medium"><span class="w-2.5 h-2.5 rounded-full bg-violet-500"></span> Route Stop (A/B/C)</span>
+                            <span class="hidden md:inline-flex items-center gap-1.5 text-[11px] text-slate-500 dark:text-slate-400 pl-2 border-l border-slate-200 dark:border-slate-700">
+                                <span class="w-2.5 h-1 rounded-full bg-emerald-500"></span>Clear
+                                <span class="w-2.5 h-1 rounded-full bg-amber-400 ml-1"></span>Caution
+                                <span class="w-2.5 h-1 rounded-full bg-rose-500 ml-1"></span>High Risk
+                            </span>
                         </div>
                         <div class="flex items-center gap-3">
+                            <button id="roadCondToggleBtn" onclick="toggleRoadConditions()" class="inline-flex items-center gap-1.5 px-2.5 py-1 rounded-lg bg-emerald-600 hover:bg-emerald-700 text-white font-semibold transition cursor-pointer">
+                                <i data-lucide="route" class="w-3.5 h-3.5"></i>
+                                <span id="roadCondToggleText">Road Cond: On</span>
+                            </button>
                             <button id="radarToggleBtn" onclick="toggleLiveRadar()" class="inline-flex items-center gap-1.5 px-2.5 py-1 rounded-lg bg-sky-600 hover:bg-sky-700 text-white font-semibold transition cursor-pointer">
                                 <i data-lucide="radar" class="w-3.5 h-3.5"></i>
                                 <span id="radarToggleText">Radar: On</span>
@@ -534,6 +543,9 @@
 
         // --- 2. Map Initialization ---
         let map, routeLine, daughterMarker, nearestHotelHub = HOTEL_HUBS[0], nearestHotelDistKm = 0;
+        let roadCondLayers = [];
+        let roadCondEnabled = true;
+        let latestWeatherData = [];
         let currentDaughterPos = [46.2155, -63.7362]; // Default: Confederation Bridge
 
         function initMap() {
@@ -873,6 +885,7 @@
                 grid.innerHTML = '';
 
                 const stretchStats = { pei: [], mainland: [], cb: [] };
+                latestWeatherData = [];
 
                 results.forEach((item, i) => {
                     const pt = WEATHER_POINTS[i];
@@ -886,7 +899,9 @@
                     const isHighRisk = gust >= 70 || snow >= 1.5 || (temp <= 1 && cur.precipitation > 0.5);
                     const isCaution = !isHighRisk && (gust >= 45 || snow > 0 || temp <= 0);
 
-                    stretchStats[pt.stretch].push({ name: pt.name, temp, wind, gust, snow, isHighRisk, isCaution, label: wx.label });
+                    const ptStats = { name: pt.name, lat: pt.lat, lon: pt.lon, temp, wind, gust, snow, precip: cur.precipitation || 0, isHighRisk, isCaution, label: wx.label };
+                    stretchStats[pt.stretch].push(ptStats);
+                    latestWeatherData.push(ptStats);
 
                     const borderClass = isHighRisk
                         ? 'border-rose-500/80 bg-rose-50/60 dark:bg-rose-950/30'
@@ -914,6 +929,7 @@
                 updateStretchSummary('pei', stretchStats.pei, 'Bridge Gusts');
                 updateStretchSummary('mainland', stretchStats.mainland, 'Cobequid Pass');
                 updateStretchSummary('cb', stretchStats.cb, 'Canso Causeway');
+                renderRoadConditions();
 
                 const nowStr = new Date().toLocaleTimeString([], { hour: '2-digit', minute: '2-digit' });
                 document.getElementById('lastUpdatedBadge').innerHTML = `<span class="w-2 h-2 rounded-full bg-emerald-500"></span> Live • ${nowStr}`;
@@ -1018,6 +1034,90 @@
             } catch (err) {
                 console.error('Radar fetch failed:', err);
                 if (tsEl) tsEl.textContent = 'Radar offline';
+            }
+        }
+
+        // --- 4b. Derived Road Conditions Route Overlay ---
+        function renderRoadConditions() {
+            // Clear existing segment overlays
+            roadCondLayers.forEach(layer => map.removeLayer(layer));
+            roadCondLayers = [];
+
+            if (!latestWeatherData.length) return;
+
+            for (let i = 0; i < ROUTE_COORDS.length - 1; i++) {
+                const start = ROUTE_COORDS[i];
+                const end = ROUTE_COORDS[i + 1];
+                const midLat = (start[0] + end[0]) / 2;
+                const midLon = (start[1] + end[1]) / 2;
+
+                // Find nearest Open-Meteo checkpoint to this segment midpoint
+                let nearest = latestWeatherData[0];
+                let minDist = Infinity;
+                for (const pt of latestWeatherData) {
+                    const d = haversineKm(midLat, midLon, pt.lat, pt.lon);
+                    if (d < minDist) {
+                        minDist = d;
+                        nearest = pt;
+                    }
+                }
+
+                let color = '#10b981'; // emerald-500 (Clear)
+                let status = 'Clear / Dry';
+                if (nearest.isHighRisk) {
+                    color = '#f43f5e'; // rose-500 (High Risk)
+                    status = 'High Risk (Snow / Ice / Gusts)';
+                } else if (nearest.isCaution) {
+                    color = '#f59e0b'; // amber-500 (Caution)
+                    status = 'Caution (Near 0°C / Gusty / Light Snow)';
+                }
+
+                const seg = L.polyline([start, end], {
+                    color: color,
+                    weight: 7,
+                    opacity: 0.9,
+                    lineCap: 'round',
+                    lineJoin: 'round'
+                }).bindPopup(`<div class="p-3 min-w-[200px]">
+                    <div class="text-[11px] font-bold uppercase tracking-wider" style="color:${color}">Road Condition Estimate</div>
+                    <div class="font-bold text-sm mt-0.5">${status}</div>
+                    <div class="text-xs text-slate-600 dark:text-slate-300 mt-1.5 space-y-0.5">
+                        <div>Nearest checkpoint: <strong>${nearest.name}</strong></div>
+                        <div>Temp: <strong>${nearest.temp}°C</strong> &bull; ${nearest.label}</div>
+                        <div>Wind: <strong>${nearest.wind} km/h</strong> (Gusts ${nearest.gust} km/h)</div>
+                        ${nearest.snow > 0 ? `<div>Snowfall: <strong>${nearest.snow} cm/h</strong></div>` : ''}
+                    </div>
+                    <div class="text-[10px] text-slate-400 mt-2">Derived from live Open-Meteo data. Always verify with 511 cameras.</div>
+                </div>`);
+
+                roadCondLayers.push(seg);
+                if (roadCondEnabled) {
+                    seg.addTo(map);
+                }
+            }
+
+            // Dim base blue routeLine when colored overlay is active so colors pop cleanly
+            if (routeLine) {
+                routeLine.setStyle({ opacity: roadCondEnabled ? 0.15 : 0.85 });
+            }
+        }
+
+        function toggleRoadConditions() {
+            roadCondEnabled = !roadCondEnabled;
+            const btn = document.getElementById('roadCondToggleBtn');
+            const txt = document.getElementById('roadCondToggleText');
+            if (roadCondEnabled) {
+                roadCondLayers.forEach(layer => layer.addTo(map));
+                if (routeLine) routeLine.setStyle({ opacity: 0.15 });
+                btn.classList.remove('bg-slate-200', 'dark:bg-slate-700', 'text-slate-700', 'dark:text-slate-200');
+                btn.classList.add('bg-emerald-600', 'hover:bg-emerald-700', 'text-white');
+                txt.textContent = 'Road Cond: On';
+            } else {
+                roadCondLayers.forEach(layer => map.removeLayer(layer));
+                if (routeLine) routeLine.setStyle({ opacity: 0.85 });
+                btn.classList.remove('bg-emerald-600', 'hover:bg-emerald-700', 'text-white');
+                btn.classList.add('bg-slate-200', 'dark:bg-slate-700', 'text-slate-700', 'dark:text-slate-200');
+                txt.textContent = 'Road Cond: Off';
             }
         }
 
