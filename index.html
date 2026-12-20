@@ -1,0 +1,872 @@
+<!DOCTYPE html>
+<html lang="en" class="dark">
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0">
+    <title>PEI to Glace Bay • Road Trip Weather & Camera Monitor</title>
+    <!-- Tailwind CSS -->
+    <script src="https://cdn.tailwindcss.com"></script>
+    <script>
+        tailwind.config = {
+            darkMode: 'class',
+            theme: {
+                extend: {
+                    fontFamily: {
+                        sans: ['Inter', 'system-ui', 'sans-serif'],
+                    },
+                    colors: {
+                        slate: {
+                            850: '#151e2e',
+                            950: '#0b0f19',
+                        }
+                    }
+                }
+            }
+        }
+    </script>
+    <!-- Google Font: Inter -->
+    <link rel="preconnect" href="https://fonts.googleapis.com">
+    <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+    <link href="https://fonts.googleapis.com/css2?family=Inter:wght@400;500;600;700;800&display=swap" rel="stylesheet">
+    <!-- Leaflet CSS & JS -->
+    <link rel="stylesheet" href="https://unpkg.com/leaflet@1.9.4/dist/leaflet.css" crossorigin="" />
+    <script src="https://unpkg.com/leaflet@1.9.4/dist/leaflet.js" crossorigin=""></script>
+    <!-- Lucide Icons -->
+    <script src="https://unpkg.com/lucide@latest"></script>
+    <style>
+        /* Custom scrollbar for sleek dashboard look */
+        ::-webkit-scrollbar { width: 6px; height: 6px; }
+        ::-webkit-scrollbar-track { background: transparent; }
+        ::-webkit-scrollbar-thumb { background: rgba(148, 163, 184, 0.3); border-radius: 9999px; }
+        ::-webkit-scrollbar-thumb:hover { background: rgba(148, 163, 184, 0.5); }
+
+        /* Leaflet map custom dark theme tweaks */
+        .dark .leaflet-tile-pane {
+            filter: brightness(0.88) contrast(1.08) saturate(0.9);
+        }
+        .leaflet-popup-content-wrapper {
+            border-radius: 0.75rem !important;
+            padding: 0 !important;
+            overflow: hidden;
+        }
+        .leaflet-popup-content {
+            margin: 0 !important;
+            width: auto !important;
+        }
+        .dark .leaflet-popup-content-wrapper,
+        .dark .leaflet-popup-tip {
+            background: #1e293b;
+            color: #f8fafc;
+            border: 1px solid #334155;
+        }
+
+        /* Pulse animation for daughter's GPS marker */
+        @keyframes gps-pulse {
+            0% { transform: scale(0.95); box-shadow: 0 0 0 0 rgba(59, 130, 246, 0.8); }
+            70% { transform: scale(1.1); box-shadow: 0 0 0 14px rgba(59, 130, 246, 0); }
+            100% { transform: scale(0.95); box-shadow: 0 0 0 0 rgba(59, 130, 246, 0); }
+        }
+        .gps-marker-dot {
+            width: 18px;
+            height: 18px;
+            background: #2563eb;
+            border: 3px solid #ffffff;
+            border-radius: 9999px;
+            animation: gps-pulse 2s infinite;
+            box-shadow: 0 2px 8px rgba(0,0,0,0.4);
+        }
+    </style>
+</head>
+<body class="bg-slate-100 text-slate-900 dark:bg-slate-950 dark:text-slate-100 font-sans antialiased min-h-screen flex flex-col">
+
+    <!-- Top Navigation Bar -->
+    <header class="sticky top-0 z-30 bg-white/90 dark:bg-slate-900/90 backdrop-blur border-b border-slate-200 dark:border-slate-800">
+        <div class="max-w-[1600px] mx-auto px-4 sm:px-6 py-3 flex flex-wrap items-center justify-between gap-3">
+            <div class="flex items-center gap-3">
+                <div class="w-10 h-10 rounded-xl bg-blue-600 text-white flex items-center justify-center shadow-lg shadow-blue-600/20">
+                    <i data-lucide="navigation" class="w-5 h-5"></i>
+                </div>
+                <div>
+                    <h1 class="text-base sm:text-lg font-bold tracking-tight leading-tight">
+                        PEI &rarr; Glace Bay Road Monitor
+                    </h1>
+                    <p class="text-xs text-slate-500 dark:text-slate-400">
+                        Mysa Nordic Spa &bull; Confederation Bridge &bull; Hwy 104 / Trunk 4 (~659 km)
+                    </p>
+                </div>
+            </div>
+
+            <div class="flex items-center gap-2 sm:gap-3">
+                <span id="lastUpdatedBadge" class="hidden sm:inline-flex items-center gap-1.5 text-xs px-2.5 py-1.5 rounded-lg bg-slate-100 dark:bg-slate-800 text-slate-600 dark:text-slate-300 font-medium">
+                    <span class="w-2 h-2 rounded-full bg-emerald-500 animate-pulse"></span>
+                    Weather: Loading...
+                </span>
+                <button onclick="fetchAllWeather()" title="Refresh Live Weather" class="inline-flex items-center gap-1.5 text-xs font-semibold px-3 py-2 rounded-lg bg-blue-600 hover:bg-blue-700 text-white transition cursor-pointer">
+                    <i data-lucide="refresh-cw" class="w-3.5 h-3.5" id="refreshIcon"></i>
+                    <span class="hidden sm:inline">Refresh Weather</span>
+                </button>
+                <button onclick="toggleTheme()" title="Toggle Light/Dark Mode" class="p-2 rounded-lg bg-slate-100 hover:bg-slate-200 dark:bg-slate-800 dark:hover:bg-slate-700 text-slate-700 dark:text-slate-200 transition cursor-pointer">
+                    <i data-lucide="sun" class="w-4 h-4 hidden dark:block"></i>
+                    <i data-lucide="moon" class="w-4 h-4 block dark:hidden"></i>
+                </button>
+            </div>
+        </div>
+    </header>
+
+    <!-- Main Dashboard Layout -->
+    <main class="flex-1 max-w-[1600px] w-full mx-auto px-4 sm:px-6 py-4 flex flex-col gap-4">
+
+        <!-- Safe Stop Decision Helper Banner -->
+        <section class="grid grid-cols-1 md:grid-cols-3 gap-3" id="decisionHelperCards">
+            <!-- Stretch 1: PEI & Bridge -->
+            <div id="card-pei" class="rounded-2xl p-4 bg-white dark:bg-slate-900 border border-slate-200 dark:border-slate-800 shadow-sm flex flex-col justify-between gap-2">
+                <div class="flex items-start justify-between">
+                    <div>
+                        <span class="text-[11px] font-bold uppercase tracking-wider text-slate-500 dark:text-slate-400">Stretch 1 &bull; 0–145 km</span>
+                        <h2 class="text-sm font-bold mt-0.5">PEI &amp; Confederation Bridge</h2>
+                    </div>
+                    <span id="badge-pei" class="text-[11px] font-bold px-2.5 py-1 rounded-full bg-slate-200 dark:bg-slate-800 text-slate-600 dark:text-slate-300">Checking...</span>
+                </div>
+                <p id="desc-pei" class="text-xs text-slate-600 dark:text-slate-400">Fetching live wind gusts and precipitation for Borden-Carleton / Bridge...</p>
+            </div>
+
+            <!-- Stretch 2: Mainland NS / Cobequid Pass -->
+            <div id="card-mainland" class="rounded-2xl p-4 bg-white dark:bg-slate-900 border border-slate-200 dark:border-slate-800 shadow-sm flex flex-col justify-between gap-2">
+                <div class="flex items-start justify-between">
+                    <div>
+                        <span class="text-[11px] font-bold uppercase tracking-wider text-slate-500 dark:text-slate-400">Stretch 2 &bull; 145–485 km</span>
+                        <h2 class="text-sm font-bold mt-0.5">NB &amp; Mainland NS (Cobequid Pass)</h2>
+                    </div>
+                    <span id="badge-mainland" class="text-[11px] font-bold px-2.5 py-1 rounded-full bg-slate-200 dark:bg-slate-800 text-slate-600 dark:text-slate-300">Checking...</span>
+                </div>
+                <p id="desc-mainland" class="text-xs text-slate-600 dark:text-slate-400">Fetching live temperature, snow, and wind for Amherst, Cobequid Pass &amp; Truro...</p>
+            </div>
+
+            <!-- Stretch 3: Cape Breton -->
+            <div id="card-cb" class="rounded-2xl p-4 bg-white dark:bg-slate-900 border border-slate-200 dark:border-slate-800 shadow-sm flex flex-col justify-between gap-2">
+                <div class="flex items-start justify-between">
+                    <div>
+                        <span class="text-[11px] font-bold uppercase tracking-wider text-slate-500 dark:text-slate-400">Stretch 3 &bull; 485–659 km</span>
+                        <h2 class="text-sm font-bold mt-0.5">Canso Causeway &amp; Cape Breton</h2>
+                    </div>
+                    <span id="badge-cb" class="text-[11px] font-bold px-2.5 py-1 rounded-full bg-slate-200 dark:bg-slate-800 text-slate-600 dark:text-slate-300">Checking...</span>
+                </div>
+                <p id="desc-cb" class="text-xs text-slate-600 dark:text-slate-400">Fetching live weather for Canso Causeway, Irish Cove &amp; Glace Bay...</p>
+            </div>
+        </section>
+
+        <!-- Two-Column Workspace: Left Controls/Panels, Right Interactive Map -->
+        <div class="grid grid-cols-1 lg:grid-cols-12 gap-4 flex-1">
+
+            <!-- Left Sidebar (GPS Tracker, Next Cams, Hotel Hubs, Official Links) -->
+            <div class="lg:col-span-4 flex flex-col gap-4 order-2 lg:order-1">
+
+                <!-- Daughter's GPS Location Tracker & Simulator -->
+                <div class="rounded-2xl bg-white dark:bg-slate-900 border border-slate-200 dark:border-slate-800 p-4 shadow-sm">
+                    <div class="flex items-center justify-between mb-3">
+                        <h3 class="text-sm font-bold flex items-center gap-2">
+                            <span class="w-2.5 h-2.5 rounded-full bg-blue-500 animate-ping"></span>
+                            Daughter's Live Location Tracker
+                        </h3>
+                        <span id="gpsModeLabel" class="text-[11px] font-semibold px-2 py-0.5 rounded bg-blue-50 dark:bg-blue-950 text-blue-600 dark:text-blue-400">Simulator</span>
+                    </div>
+
+                    <!-- Paste GPS Coordinates -->
+                    <div class="flex gap-2 mb-3">
+                        <input id="gpsInput" type="text" placeholder="Paste Lat, Lon (e.g. 46.21, -63.74)" class="flex-1 text-xs px-3 py-2 rounded-lg bg-slate-50 dark:bg-slate-800 border border-slate-200 dark:border-slate-700 focus:outline-none focus:ring-2 focus:ring-blue-500">
+                        <button onclick="applyPastedGPS()" class="px-3 py-2 text-xs font-semibold rounded-lg bg-blue-600 hover:bg-blue-700 text-white transition cursor-pointer">
+                            Update
+                        </button>
+                    </div>
+                    <p id="gpsErrorMsg" class="hidden text-[11px] text-rose-500 mb-2"></p>
+
+                    <!-- Use My Live GPS & Live Trip Broadcast Mode -->
+                    <div class="flex flex-wrap gap-2 mb-3">
+                        <button id="liveGpsBtn" onclick="toggleMyLiveGPS()" class="flex-1 inline-flex items-center justify-center gap-1.5 px-3 py-2 text-xs font-semibold rounded-lg bg-emerald-600 hover:bg-emerald-700 text-white transition cursor-pointer">
+                            <i data-lucide="locate-fixed" class="w-3.5 h-3.5"></i>
+                            <span id="liveGpsBtnText">Use My Live GPS</span>
+                        </button>
+                        <button id="broadcastBtn" onclick="toggleBroadcastPanel()" class="inline-flex items-center justify-center gap-1.5 px-3 py-2 text-xs font-semibold rounded-lg bg-slate-100 hover:bg-slate-200 dark:bg-slate-800 dark:hover:bg-slate-700 text-slate-700 dark:text-slate-200 transition cursor-pointer">
+                            <i data-lucide="radio" class="w-3.5 h-3.5"></i>
+                            <span>Share / Follow</span>
+                        </button>
+                    </div>
+
+                    <!-- Live Trip Broadcast & Google Location Sharing Info Card -->
+                    <div id="broadcastPanel" class="hidden mb-3 p-3 rounded-xl bg-blue-50/70 dark:bg-blue-950/30 border border-blue-200/70 dark:border-blue-800/60 text-[11px] flex flex-col gap-2">
+                        <div class="flex items-start justify-between gap-2">
+                            <span class="font-bold text-blue-700 dark:text-blue-300 flex items-center gap-1.5">
+                                <i data-lucide="info" class="w-3.5 h-3.5 shrink-0"></i>
+                                About Google Location Sharing
+                            </span>
+                            <button onclick="toggleBroadcastPanel()" class="text-slate-400 hover:text-slate-600 dark:hover:text-slate-200 cursor-pointer" aria-label="Close info">
+                                <i data-lucide="x" class="w-3.5 h-3.5"></i>
+                            </button>
+                        </div>
+                        <p class="text-slate-600 dark:text-slate-300 leading-relaxed">
+                            Google Maps does <strong>not</strong> offer a public API to automatically pull a shared person's live dot into a third-party web app. Instead, you can:
+                        </p>
+                        <ul class="list-disc pl-4 text-slate-600 dark:text-slate-300 space-y-0.5">
+                            <li>Tap <strong>Use My Live GPS</strong> on whichever phone has this page open.</li>
+                            <li>Copy her coordinates from Google Maps and paste them above.</li>
+                            <li>Or use <strong>Live Trip Broadcast</strong> below so she shares her pin directly to this map.</li>
+                        </ul>
+                        <div class="flex gap-1.5 pt-1">
+                            <input id="tripCodeInput" type="text" placeholder="Trip code (e.g. pei-drive)" value="pei-glacebay" class="flex-1 text-[11px] px-2.5 py-1.5 rounded-lg bg-white dark:bg-slate-900 border border-blue-200 dark:border-blue-800 focus:outline-none focus:ring-2 focus:ring-blue-500">
+                            <button id="sharePinBtn" onclick="copyShareableCoords()" class="px-2.5 py-1.5 rounded-lg bg-blue-600 hover:bg-blue-700 text-white font-semibold transition cursor-pointer">
+                                Copy Pin
+                            </button>
+                        </div>
+                        <p id="broadcastStatus" class="text-[10px] text-blue-600 dark:text-blue-400 font-medium hidden"></p>
+                    </div>
+
+                    <!-- Route Progress Slider -->
+                    <div class="mb-3">
+                        <div class="flex items-center justify-between text-[11px] text-slate-500 dark:text-slate-400 mb-1">
+                            <span>Move along route:</span>
+                            <span id="sliderPointName" class="font-semibold text-slate-700 dark:text-slate-200">Confederation Bridge</span>
+                        </div>
+                        <input id="routeSlider" type="range" min="0" max="100" value="18" oninput="onSliderChange(this.value)" class="w-full accent-blue-600 cursor-pointer">
+                    </div>
+
+                    <!-- Quick Trip Stats -->
+                    <div class="grid grid-cols-2 gap-2 pt-2 border-t border-slate-100 dark:border-slate-800">
+                        <div class="p-2.5 rounded-xl bg-slate-50 dark:bg-slate-800/60">
+                            <div class="text-[11px] text-slate-500 dark:text-slate-400">Remaining to Glace Bay</div>
+                            <div id="statDistRemaining" class="text-base font-bold text-slate-900 dark:text-white mt-0.5">-- km</div>
+                            <div id="statEtaRemaining" class="text-[11px] text-slate-500 dark:text-slate-400">~ -- hr -- min</div>
+                        </div>
+                        <div class="p-2.5 rounded-xl bg-slate-50 dark:bg-slate-800/60">
+                            <div class="text-[11px] text-slate-500 dark:text-slate-400">Nearest Safe Hotel Hub</div>
+                            <div id="statNearestHotel" class="text-sm font-bold text-amber-600 dark:text-amber-400 mt-0.5 truncate">--</div>
+                            <div id="statNearestHotelDist" class="text-[11px] text-slate-500 dark:text-slate-400">-- km away</div>
+                        </div>
+                    </div>
+                </div>
+
+                <!-- Next Highway Cameras Ahead -->
+                <div class="rounded-2xl bg-white dark:bg-slate-900 border border-slate-200 dark:border-slate-800 p-4 shadow-sm">
+                    <h3 class="text-sm font-bold flex items-center gap-2 mb-3">
+                        <i data-lucide="video" class="w-4 h-4 text-emerald-500"></i>
+                        Next Highway Cams Ahead
+                    </h3>
+                    <div id="nextCamsList" class="flex flex-col gap-2">
+                        <!-- Dynamically populated -->
+                    </div>
+                </div>
+
+                <!-- Official Public 511 & Camera Quick-Links -->
+                <div class="rounded-2xl bg-white dark:bg-slate-900 border border-slate-200 dark:border-slate-800 p-4 shadow-sm">
+                    <h3 class="text-sm font-bold flex items-center gap-2 mb-2">
+                        <i data-lucide="external-link" class="w-4 h-4 text-blue-500"></i>
+                        Official 511 &amp; Highway Cameras
+                    </h3>
+                    <p class="text-[11px] text-slate-500 dark:text-slate-400 mb-3">
+                        Government camera feeds open in a new tab for live, unobstructed viewing.
+                    </p>
+                    <div class="flex flex-col gap-2 text-xs">
+                        <a href="https://511.gov.pe.ca/cctv" target="_blank" rel="noopener" class="flex items-center justify-between p-2.5 rounded-xl bg-slate-50 dark:bg-slate-800/70 hover:bg-blue-50 dark:hover:bg-blue-950/40 border border-slate-200/70 dark:border-slate-700/70 transition group">
+                            <span class="font-semibold group-hover:text-blue-600 dark:group-hover:text-blue-400">PEI 511 Highway Cameras</span>
+                            <i data-lucide="arrow-up-right" class="w-3.5 h-3.5 text-slate-400 group-hover:text-blue-500"></i>
+                        </a>
+                        <a href="https://www.princeedwardisland.ca/en/information/webcams" target="_blank" rel="noopener" class="flex items-center justify-between p-2.5 rounded-xl bg-slate-50 dark:bg-slate-800/70 hover:bg-blue-50 dark:hover:bg-blue-950/40 border border-slate-200/70 dark:border-slate-700/70 transition group">
+                            <span class="font-semibold group-hover:text-blue-600 dark:group-hover:text-blue-400">Confederation Bridge &amp; PEI Webcams</span>
+                            <i data-lucide="arrow-up-right" class="w-3.5 h-3.5 text-slate-400 group-hover:text-blue-500"></i>
+                        </a>
+                        <a href="https://511.gnb.ca/cctv" target="_blank" rel="noopener" class="flex items-center justify-between p-2.5 rounded-xl bg-slate-50 dark:bg-slate-800/70 hover:bg-blue-50 dark:hover:bg-blue-950/40 border border-slate-200/70 dark:border-slate-700/70 transition group">
+                            <span class="font-semibold group-hover:text-blue-600 dark:group-hover:text-blue-400">New Brunswick 511 Cameras</span>
+                            <i data-lucide="arrow-up-right" class="w-3.5 h-3.5 text-slate-400 group-hover:text-blue-500"></i>
+                        </a>
+                        <a href="https://novascotia.ca/tran/cameras/all.asp" target="_blank" rel="noopener" class="flex items-center justify-between p-2.5 rounded-xl bg-slate-50 dark:bg-slate-800/70 hover:bg-blue-50 dark:hover:bg-blue-950/40 border border-slate-200/70 dark:border-slate-700/70 transition group">
+                            <span class="font-semibold group-hover:text-blue-600 dark:group-hover:text-blue-400">Nova Scotia Highway Cameras (All)</span>
+                            <i data-lucide="arrow-up-right" class="w-3.5 h-3.5 text-slate-400 group-hover:text-blue-500"></i>
+                        </a>
+                        <a href="https://511.novascotia.ca/cctv" target="_blank" rel="noopener" class="flex items-center justify-between p-2.5 rounded-xl bg-slate-50 dark:bg-slate-800/70 hover:bg-blue-50 dark:hover:bg-blue-950/40 border border-slate-200/70 dark:border-slate-700/70 transition group">
+                            <span class="font-semibold group-hover:text-blue-600 dark:group-hover:text-blue-400">Nova Scotia 511 Map &amp; Cameras</span>
+                            <i data-lucide="arrow-up-right" class="w-3.5 h-3.5 text-slate-400 group-hover:text-blue-500"></i>
+                        </a>
+                    </div>
+                </div>
+            </div>
+
+            <!-- Right Area: Interactive Map + Weather Table -->
+            <div class="lg:col-span-8 flex flex-col gap-4 order-1 lg:order-2">
+
+                <!-- Leaflet Map Card -->
+                <div class="rounded-2xl bg-white dark:bg-slate-900 border border-slate-200 dark:border-slate-800 overflow-hidden shadow-sm flex flex-col">
+                    <div class="px-4 py-2.5 border-b border-slate-200 dark:border-slate-800 flex flex-wrap items-center justify-between gap-2 text-xs">
+                        <div class="flex flex-wrap items-center gap-3">
+                            <span class="inline-flex items-center gap-1.5 font-medium"><span class="w-2.5 h-2.5 rounded-full bg-blue-600"></span> Daughter GPS</span>
+                            <span class="inline-flex items-center gap-1.5 font-medium"><span class="w-2.5 h-2.5 rounded-full bg-emerald-500"></span> Highway Cam</span>
+                            <span class="inline-flex items-center gap-1.5 font-medium"><span class="w-2.5 h-2.5 rounded-full bg-amber-500"></span> Safe Hotel Hub</span>
+                            <span class="inline-flex items-center gap-1.5 font-medium"><span class="w-2.5 h-2.5 rounded-full bg-violet-500"></span> Route Stop (A/B/C)</span>
+                        </div>
+                        <button onclick="fitRouteBounds()" class="text-xs font-semibold text-blue-600 dark:text-blue-400 hover:underline cursor-pointer">
+                            Reset Map View
+                        </button>
+                    </div>
+                    <div id="map" class="w-full h-[420px] sm:h-[490px] z-10"></div>
+                </div>
+
+                <!-- Live Weather Checkpoints Strip -->
+                <div class="rounded-2xl bg-white dark:bg-slate-900 border border-slate-200 dark:border-slate-800 p-4 shadow-sm">
+                    <div class="flex items-center justify-between mb-3">
+                        <h3 class="text-sm font-bold flex items-center gap-2">
+                            <i data-lucide="cloud-snow" class="w-4 h-4 text-sky-500"></i>
+                            Live Route Weather Checkpoints (Open-Meteo)
+                        </h3>
+                        <span class="text-[11px] text-slate-500 dark:text-slate-400">Click any card to zoom on map</span>
+                    </div>
+                    <div id="weatherGrid" class="grid grid-cols-2 sm:grid-cols-4 xl:grid-cols-7 gap-2.5">
+                        <!-- Dynamically populated weather cards -->
+                    </div>
+                </div>
+            </div>
+        </div>
+    </main>
+
+    <!-- Live Camera Modal -->
+    <div id="camModal" class="hidden fixed inset-0 z-[2000] bg-slate-950/75 backdrop-blur-sm flex items-center justify-center p-4" onclick="if(event.target === this) closeCamModal()">
+        <div class="w-full max-w-2xl rounded-2xl bg-white dark:bg-slate-900 border border-slate-200 dark:border-slate-800 shadow-2xl overflow-hidden flex flex-col">
+            <div class="px-4 py-3 border-b border-slate-200 dark:border-slate-800 flex items-center justify-between gap-3">
+                <div class="min-w-0">
+                    <span id="camModalProv" class="text-[11px] font-bold uppercase tracking-wider text-emerald-600 dark:text-emerald-400">NS</span>
+                    <h3 id="camModalTitle" class="text-sm sm:text-base font-bold truncate">Camera Name</h3>
+                </div>
+                <div class="flex items-center gap-2 shrink-0">
+                    <button onclick="refreshCamImage()" title="Refresh Snapshot" class="inline-flex items-center gap-1.5 text-xs font-semibold px-2.5 py-1.5 rounded-lg bg-slate-100 hover:bg-slate-200 dark:bg-slate-800 dark:hover:bg-slate-700 transition cursor-pointer">
+                        <i data-lucide="refresh-cw" class="w-3.5 h-3.5"></i>
+                        <span class="hidden sm:inline">Refresh</span>
+                    </button>
+                    <button onclick="closeCamModal()" class="p-1.5 rounded-lg bg-slate-100 hover:bg-slate-200 dark:bg-slate-800 dark:hover:bg-slate-700 transition cursor-pointer" aria-label="Close">
+                        <i data-lucide="x" class="w-4 h-4"></i>
+                    </button>
+                </div>
+            </div>
+
+            <div class="relative bg-slate-950 min-h-[260px] sm:min-h-[340px] flex items-center justify-center">
+                <img id="camModalImg" src="" alt="Highway camera snapshot" class="w-full h-auto max-h-[60vh] object-contain" onload="onCamImgLoad()" onerror="onCamImgError()">
+                <div id="camModalFallback" class="hidden p-6 text-center max-w-md">
+                    <div class="w-12 h-12 mx-auto rounded-xl bg-slate-800 text-emerald-400 flex items-center justify-center mb-3">
+                        <i data-lucide="video-off" class="w-6 h-6"></i>
+                    </div>
+                    <p class="text-sm font-semibold text-white">Direct snapshot unavailable in preview</p>
+                    <p class="text-xs text-slate-400 mt-1 mb-4">This government feed requires opening directly on their official page.</p>
+                    <a id="camModalFallbackLink" href="#" target="_blank" rel="noopener" class="inline-flex items-center gap-2 px-4 py-2 rounded-lg bg-emerald-600 hover:bg-emerald-700 text-white text-xs font-semibold transition">
+                        Open Direct Camera Page &rarr;
+                    </a>
+                </div>
+            </div>
+
+            <div class="px-4 py-2.5 border-t border-slate-200 dark:border-slate-800 flex flex-wrap items-center justify-between gap-2 text-xs">
+                <span id="camModalStatus" class="text-slate-500 dark:text-slate-400">Loading snapshot...</span>
+                <a id="camModalDirectLink" href="#" target="_blank" rel="noopener" class="inline-flex items-center gap-1 font-semibold text-blue-600 dark:text-blue-400 hover:underline">
+                    Open on Official Site <i data-lucide="external-link" class="w-3.5 h-3.5"></i>
+                </a>
+            </div>
+        </div>
+    </div>
+
+    <script>
+        // --- 1. Route Data & Checkpoints ---
+        const ROUTE_COORDS = [
+            [46.4182, -62.5731], // Mysa Nordic Spa & Resort (St. Peters Bay, PEI)
+            [46.3920, -62.7850], // Route 2 PEI
+            [46.2382, -63.1311], // Charlottetown Bypass
+            [46.2560, -63.4400], // Albany / Route 1
+            [46.2528, -63.7024], // Borden-Carleton (PEI side Bridge)
+            [46.1780, -63.7700], // Cape Jourimain (NB side Bridge)
+            [46.0200, -64.2600], // Aulac / Route 16 & TCH 2
+            [45.8333, -64.2000], // Amherst, NS
+            [45.6470, -64.0600], // Springhill
+            [45.6100, -63.6600], // Cobequid Pass (Westchester)
+            [45.3647, -63.2799], // Truro
+            [45.4900, -62.9500], // Mount Thom
+            [45.5800, -62.3800], // Marshy Hope
+            [45.6225, -61.9912], // Antigonish
+            [45.6050, -61.6300], // Monastery
+            [45.6400, -61.4150], // Canso Causeway
+            [45.6214, -61.3635], // Port Hawkesbury
+            [45.6450, -60.9700], // River Bourgeois
+            [45.8250, -60.6200], // Irish Cove (Trunk 4)
+            [46.0200, -60.3800], // East Bay
+            [46.1350, -60.1942], // Sydney Bypass
+            [46.1970, -59.9570]  // Glace Bay, NS (9 Burkes Ln)
+        ];
+
+        const MAIN_STOPS = [
+            { id: 'A', name: 'Stop A: Mysa Nordic Spa & Resort', coords: [46.4182, -62.5731], desc: 'St. Peters Bay, PEI (Start)' },
+            { id: 'B', name: 'Stop B: Confederation Bridge', coords: [46.2155, -63.7362], desc: 'Borden-Carleton, PEI to Cape Jourimain, NB' },
+            { id: 'C', name: 'Destination C: Glace Bay, NS', coords: [46.1970, -59.9570], desc: '9 Burkes Ln, Glace Bay (Home)' }
+        ];
+
+        const HOTEL_HUBS = [
+            { name: 'Aulac / Amherst Hotels', coords: [45.8333, -64.2000], notes: 'Comfort Inn, Super 8, Wandlyn Inn right off Hwy 104 / TCH.' },
+            { name: 'Truro Hotel Hub', coords: [45.3647, -63.2799], notes: 'Inn on Prince, Best Western, Hampton Inn. Best stop before or after Cobequid Pass.' },
+            { name: 'Antigonish Hotel Hub', coords: [45.6225, -61.9912], notes: 'Claymore Inn, Maritime Inn, Microtel right on Hwy 104.' },
+            { name: 'Port Hawkesbury / Causeway', coords: [45.6214, -61.3635], notes: 'Maritime Inn Port Hawkesbury. Ideal stop if Canso Causeway winds are severe.' }
+        ];
+
+        const HIGHWAY_CAMS = [
+            { name: 'Confederation Bridge (PEI)', coords: [46.2528, -63.7024], prov: 'PEI', imgUrl: 'https://www.confederationbridge.com/sites/default/files/webcam/current_bridge.jpg', url: 'https://www.confederationbridge.com/travel/webcams' },
+            { name: 'Cape Jourimain / NB 16', coords: [46.1780, -63.7700], prov: 'NB', imgUrl: 'https://511.gnb.ca/map/Cctv/39', url: 'https://511.gnb.ca/cctv' },
+            { name: 'Amherst (Hwy 104)', coords: [45.8333, -64.2000], prov: 'NS', imgUrl: 'https://novascotia.ca/tran/cameras/amherst/amherst.jpg', url: 'https://novascotia.ca/tran/cameras/camera.asp?id=10401' },
+            { name: 'Springhill (Hwy 104)', coords: [45.6470, -64.0600], prov: 'NS', imgUrl: 'https://novascotia.ca/tran/cameras/springhill/springhill.jpg', url: 'https://novascotia.ca/tran/cameras/all.asp' },
+            { name: 'Cobequid Pass / Westchester', coords: [45.6100, -63.6600], prov: 'NS', imgUrl: 'https://novascotia.ca/tran/cameras/cobequidpass/cobequidpass.jpg', url: 'https://511.novascotia.ca/cctv' },
+            { name: 'Truro (Hwy 104 / 102)', coords: [45.3647, -63.2799], prov: 'NS', imgUrl: 'https://novascotia.ca/tran/cameras/truro/truro.jpg', url: 'https://511.novascotia.ca/cctv' },
+            { name: 'Mount Thom (Hwy 104)', coords: [45.4900, -62.9500], prov: 'NS', imgUrl: 'https://novascotia.ca/tran/cameras/mountthom/mountthom.jpg', url: 'https://511.novascotia.ca/cctv' },
+            { name: 'Marshy Hope (Hwy 104)', coords: [45.5800, -62.3800], prov: 'NS', imgUrl: 'https://novascotia.ca/tran/cameras/marshyhope/marshyhope.jpg', url: 'https://511.novascotia.ca/cctv' },
+            { name: 'Antigonish (Hwy 104)', coords: [45.6225, -61.9912], prov: 'NS', imgUrl: 'https://novascotia.ca/tran/cameras/antigonish/antigonish.jpg', url: 'https://511.novascotia.ca/cctv' },
+            { name: 'Monastery (Hwy 104)', coords: [45.6050, -61.6300], prov: 'NS', imgUrl: 'https://novascotia.ca/tran/cameras/monastery/monastery.jpg', url: 'https://511.novascotia.ca/cctv' },
+            { name: 'Canso Causeway', coords: [45.6400, -61.4150], prov: 'NS', imgUrl: 'https://novascotia.ca/tran/cameras/cansocauseway/cansocauseway.jpg', url: 'https://511.novascotia.ca/cctv' },
+            { name: 'River Bourgeois (Hwy 104)', coords: [45.6450, -60.9700], prov: 'NS', imgUrl: 'https://novascotia.ca/tran/cameras/riverbourgeois/riverbourgeois.jpg', url: 'https://novascotia.ca/tran/cameras/all.asp' },
+            { name: 'Irish Cove (Trunk 4)', coords: [45.8250, -60.6200], prov: 'NS', imgUrl: 'https://novascotia.ca/tran/cameras/irishcove/irishcove.jpg', url: 'https://novascotia.ca/tran/cameras/all.asp' },
+            { name: 'East Bay (Trunk 4)', coords: [46.0200, -60.3800], prov: 'NS', imgUrl: 'https://novascotia.ca/tran/cameras/eastbay/eastbay.jpg', url: 'https://novascotia.ca/tran/cameras/all.asp' },
+            { name: 'North Sydney / Hwy 105 Alt', coords: [46.2050, -60.2500], prov: 'NS', imgUrl: 'https://novascotia.ca/tran/cameras/northsydney/northsydney.jpg', url: 'https://511.novascotia.ca/cctv' }
+        ];
+
+        const WEATHER_POINTS = [
+            { id: 'bridge', name: 'Confed. Bridge', stretch: 'pei', lat: 46.2155, lon: -63.7362 },
+            { id: 'amherst', name: 'Amherst', stretch: 'mainland', lat: 45.8333, lon: -64.2000 },
+            { id: 'cobequid', name: 'Cobequid Pass', stretch: 'mainland', lat: 45.6100, lon: -63.6600 },
+            { id: 'truro', name: 'Truro', stretch: 'mainland', lat: 45.3647, lon: -63.2799 },
+            { id: 'antigonish', name: 'Antigonish', stretch: 'mainland', lat: 45.6225, lon: -61.9912 },
+            { id: 'causeway', name: 'Canso Causeway', stretch: 'cb', lat: 45.6400, lon: -61.4150 },
+            { id: 'glacebay', name: 'Glace Bay', stretch: 'cb', lat: 46.1970, lon: -59.9570 }
+        ];
+
+        // --- 2. Map Initialization ---
+        let map, routeLine, daughterMarker;
+        let currentDaughterPos = [46.2155, -63.7362]; // Default: Confederation Bridge
+
+        function initMap() {
+            map = L.map('map', { zoomControl: true }).setView([45.85, -62.2], 7);
+
+            L.tileLayer('https://{s}.tile.openstreetmap.org/{z}/{x}/{y}.png', {
+                maxZoom: 18,
+                attribution: '&copy; OpenStreetMap contributors'
+            }).addTo(map);
+
+            // Draw Route Polyline
+            routeLine = L.polyline(ROUTE_COORDS, {
+                color: '#3b82f6',
+                weight: 5,
+                opacity: 0.85,
+                lineJoin: 'round'
+            }).addTo(map);
+
+            // Plot Main Stops (A, B, C)
+            MAIN_STOPS.forEach(stop => {
+                const icon = L.divIcon({
+                    className: '',
+                    html: `<div class="w-7 h-7 rounded-full bg-violet-600 text-white font-bold text-xs flex items-center justify-center border-2 border-white shadow-md">${stop.id}</div>`,
+                    iconSize: [28, 28],
+                    iconAnchor: [14, 14]
+                });
+                L.marker(stop.coords, { icon }).addTo(map)
+                    .bindPopup(`<div class="p-3 min-w-[200px]">
+                        <div class="font-bold text-sm text-violet-600 dark:text-violet-400">${stop.name}</div>
+                        <div class="text-xs text-slate-600 dark:text-slate-300 mt-1">${stop.desc}</div>
+                    </div>`);
+            });
+
+            // Plot Safe Hotel Hubs
+            HOTEL_HUBS.forEach(hub => {
+                const icon = L.divIcon({
+                    className: '',
+                    html: `<div class="w-6 h-6 rounded-md bg-amber-500 text-white flex items-center justify-center border-2 border-white shadow-md text-xs font-bold">H</div>`,
+                    iconSize: [24, 24],
+                    iconAnchor: [12, 12]
+                });
+                L.marker(hub.coords, { icon }).addTo(map)
+                    .bindPopup(`<div class="p-3 min-w-[210px]">
+                        <div class="text-[11px] uppercase font-bold text-amber-500 tracking-wide">Safe Overnight Hub</div>
+                        <div class="font-bold text-sm mt-0.5">${hub.name}</div>
+                        <div class="text-xs text-slate-600 dark:text-slate-300 mt-1">${hub.notes}</div>
+                    </div>`);
+            });
+
+            // Plot Highway Cameras
+            HIGHWAY_CAMS.forEach((cam, idx) => {
+                const icon = L.divIcon({
+                    className: '',
+                    html: `<div class="w-4 h-4 rounded-full bg-emerald-500 border-2 border-white shadow hover:scale-125 transition cursor-pointer" title="${cam.name}"></div>`,
+                    iconSize: [16, 16],
+                    iconAnchor: [8, 8]
+                });
+                const marker = L.marker(cam.coords, { icon }).addTo(map);
+                marker.on('click', () => openCamModal(idx));
+            });
+
+            // Initialize Daughter's GPS Marker
+            const gpsIcon = L.divIcon({
+                className: '',
+                html: `<div class="gps-marker-dot"></div>`,
+                iconSize: [18, 18],
+                iconAnchor: [9, 9]
+            });
+            daughterMarker = L.marker(currentDaughterPos, { icon: gpsIcon, zIndexOffset: 1000 }).addTo(map)
+                .bindPopup(`<div class="p-3">
+                    <div class="font-bold text-sm text-blue-600 dark:text-blue-400">Daughter's Location</div>
+                    <div class="text-xs text-slate-500 dark:text-slate-300 mt-1">Updated via GPS Tracker</div>
+                </div>`);
+
+            fitRouteBounds();
+            updateDaughterPosition(currentDaughterPos, 'Confederation Bridge', 'Simulator');
+        }
+
+        function fitRouteBounds() {
+            map.fitBounds(routeLine.getBounds(), { padding: [30, 30] });
+        }
+
+        // --- 3. Distance Math (Haversine) & GPS Logic ---
+        function haversineKm(lat1, lon1, lat2, lon2) {
+            const R = 6371;
+            const dLat = (lat2 - lat1) * Math.PI / 180;
+            const dLon = (lon2 - lon1) * Math.PI / 180;
+            const a = Math.sin(dLat / 2) * Math.sin(dLat / 2) +
+                Math.cos(lat1 * Math.PI / 180) * Math.cos(lat2 * Math.PI / 180) *
+                Math.sin(dLon / 2) * Math.sin(dLon / 2);
+            return R * 2 * Math.atan2(Math.sqrt(a), Math.sqrt(1 - a));
+        }
+
+        function updateDaughterPosition(coords, label, mode) {
+            currentDaughterPos = coords;
+            daughterMarker.setLatLng(coords);
+            document.getElementById('sliderPointName').textContent = label;
+            document.getElementById('gpsModeLabel').textContent = mode;
+
+            // Distance remaining to Glace Bay (approximate driving factor 1.22x straight line)
+            const glaceBay = [46.1970, -59.9570];
+            const straightDist = haversineKm(coords[0], coords[1], glaceBay[0], glaceBay[1]);
+            const roadDist = Math.round(straightDist * 1.22);
+            const estHours = roadDist / 85;
+            const hrs = Math.floor(estHours);
+            const mins = Math.round((estHours - hrs) * 60);
+
+            document.getElementById('statDistRemaining').textContent = `${roadDist} km`;
+            document.getElementById('statEtaRemaining').textContent = `~ ${hrs} hr ${mins} min left`;
+
+            // Nearest Hotel Hub
+            let nearestHotel = HOTEL_HUBS[0];
+            let minHotelDist = Infinity;
+            HOTEL_HUBS.forEach(hub => {
+                const d = haversineKm(coords[0], coords[1], hub.coords[0], hub.coords[1]);
+                if (d < minHotelDist) {
+                    minHotelDist = d;
+                    nearestHotel = hub;
+                }
+            });
+            document.getElementById('statNearestHotel').textContent = nearestHotel.name.replace(' Hotel Hub', '');
+            document.getElementById('statNearestHotelDist').textContent = `~${Math.round(minHotelDist * 1.18)} km away`;
+
+            // Next 3 Highway Cameras ahead (closest by distance east/south along route)
+            const camsWithDist = HIGHWAY_CAMS.map(cam => ({
+                ...cam,
+                distToMe: haversineKm(coords[0], coords[1], cam.coords[0], cam.coords[1]),
+                distToDest: haversineKm(cam.coords[0], cam.coords[1], glaceBay[0], glaceBay[1])
+            }));
+            const aheadCams = camsWithDist
+                .filter(c => c.distToDest <= straightDist + 15)
+                .sort((a, b) => a.distToMe - b.distToMe)
+                .slice(0, 3);
+
+            const listEl = document.getElementById('nextCamsList');
+            listEl.innerHTML = aheadCams.map(cam => {
+                const camIdx = HIGHWAY_CAMS.findIndex(c => c.name === cam.name);
+                return `
+                <div class="flex items-center justify-between p-2.5 rounded-xl bg-slate-50 dark:bg-slate-800/60 border border-slate-200/70 dark:border-slate-700/70">
+                    <div class="min-w-0 pr-2">
+                        <div class="text-xs font-bold truncate">${cam.name}</div>
+                        <div class="text-[11px] text-slate-500 dark:text-slate-400">~${Math.round(cam.distToMe * 1.18)} km from current GPS</div>
+                    </div>
+                    <button onclick="openCamModal(${camIdx})" class="shrink-0 text-[11px] font-semibold px-2.5 py-1 rounded-lg bg-emerald-600 hover:bg-emerald-700 text-white transition cursor-pointer">
+                        View Cam
+                    </button>
+                </div>
+            `;
+            }).join('') || `<div class="text-xs text-slate-500">Approaching destination Glace Bay!</div>`;
+        }
+
+        // --- Live Camera Modal Controls ---
+        let activeCam = null;
+
+        function openCamModal(idx) {
+            const cam = HIGHWAY_CAMS[idx];
+            if (!cam) return;
+            activeCam = cam;
+            document.getElementById('camModalProv').textContent = `${cam.prov} Highway Camera`;
+            document.getElementById('camModalTitle').textContent = cam.name;
+            document.getElementById('camModalDirectLink').href = cam.url;
+            document.getElementById('camModalFallbackLink').href = cam.url;
+            document.getElementById('camModal').classList.remove('hidden');
+            refreshCamImage();
+            lucide.createIcons();
+        }
+
+        function refreshCamImage() {
+            if (!activeCam) return;
+            const img = document.getElementById('camModalImg');
+            const fallback = document.getElementById('camModalFallback');
+            const status = document.getElementById('camModalStatus');
+
+            fallback.classList.add('hidden');
+            img.classList.remove('hidden');
+            status.textContent = 'Loading latest snapshot...';
+
+            const bust = `?t=${Date.now()}`;
+            img.src = activeCam.imgUrl ? `${activeCam.imgUrl}${bust}` : '';
+        }
+
+        function onCamImgLoad() {
+            const nowStr = new Date().toLocaleTimeString([], { hour: '2-digit', minute: '2-digit', second: '2-digit' });
+            document.getElementById('camModalStatus').textContent = `Snapshot loaded at ${nowStr}`;
+        }
+
+        function onCamImgError() {
+            document.getElementById('camModalImg').classList.add('hidden');
+            document.getElementById('camModalFallback').classList.remove('hidden');
+            document.getElementById('camModalStatus').textContent = 'Blocked or offline — use direct link';
+            lucide.createIcons();
+        }
+
+        function closeCamModal() {
+            document.getElementById('camModal').classList.add('hidden');
+            document.getElementById('camModalImg').src = '';
+            activeCam = null;
+        }
+
+        function onSliderChange(val) {
+            const idx = Math.min(
+                ROUTE_COORDS.length - 1,
+                Math.floor((val / 100) * (ROUTE_COORDS.length - 1))
+            );
+            const names = [
+                'Mysa Nordic Spa (PEI)', 'Route 2 PEI', 'Charlottetown Area', 'Albany / Hwy 1',
+                'Borden-Carleton (Bridge)', 'Cape Jourimain (NB)', 'Aulac (TCH 2)', 'Amherst, NS',
+                'Springhill', 'Cobequid Pass', 'Truro', 'Mount Thom', 'Marshy Hope',
+                'Antigonish', 'Monastery', 'Canso Causeway', 'Port Hawkesbury',
+                'River Bourgeois', 'Irish Cove', 'East Bay', 'Sydney Area', 'Glace Bay (Home)'
+            ];
+            updateDaughterPosition(ROUTE_COORDS[idx], names[idx] || 'En Route', 'Simulator');
+        }
+
+        function applyPastedGPS() {
+            const raw = document.getElementById('gpsInput').value.trim();
+            const errEl = document.getElementById('gpsErrorMsg');
+            const match = raw.match(/(-?\d+\.\d+)\s*[,\s]\s*(-?\d+\.\d+)/);
+            if (!match) {
+                errEl.textContent = 'Please enter valid coordinates like: 46.21, -63.74';
+                errEl.classList.remove('hidden');
+                return;
+            }
+            errEl.classList.add('hidden');
+            const lat = parseFloat(match[1]);
+            const lon = parseFloat(match[2]);
+            updateDaughterPosition([lat, lon], `${lat.toFixed(3)}, ${lon.toFixed(3)}`, 'Live GPS');
+            map.setView([lat, lon], 10);
+        }
+
+        // --- 3b. Browser HTML5 Geolocation (Use My Live GPS) ---
+        let geoWatchId = null;
+
+        function toggleMyLiveGPS() {
+            const btn = document.getElementById('liveGpsBtn');
+            const btnText = document.getElementById('liveGpsBtnText');
+            const errEl = document.getElementById('gpsErrorMsg');
+
+            // Stop watching if already active
+            if (geoWatchId !== null) {
+                navigator.geolocation.clearWatch(geoWatchId);
+                geoWatchId = null;
+                btn.classList.remove('bg-rose-600', 'hover:bg-rose-700');
+                btn.classList.add('bg-emerald-600', 'hover:bg-emerald-700');
+                btnText.textContent = 'Use My Live GPS';
+                document.getElementById('gpsModeLabel').textContent = 'Paused';
+                return;
+            }
+
+            if (!navigator.geolocation) {
+                errEl.textContent = 'Geolocation is not supported by your browser.';
+                errEl.classList.remove('hidden');
+                return;
+            }
+
+            errEl.classList.add('hidden');
+            btnText.textContent = 'Locating...';
+
+            geoWatchId = navigator.geolocation.watchPosition(
+                (position) => {
+                    const lat = position.coords.latitude;
+                    const lon = position.coords.longitude;
+                    const accuracy = Math.round(position.coords.accuracy || 0);
+                    btn.classList.remove('bg-emerald-600', 'hover:bg-emerald-700');
+                    btn.classList.add('bg-rose-600', 'hover:bg-rose-700');
+                    btnText.textContent = 'Stop Live GPS';
+                    updateDaughterPosition(
+                        [lat, lon],
+                        `My GPS (±${accuracy}m)`,
+                        'My Live GPS'
+                    );
+                    document.getElementById('gpsInput').value = `${lat.toFixed(5)}, ${lon.toFixed(5)}`;
+                    map.setView([lat, lon], 11);
+                },
+                (err) => {
+                    geoWatchId = null;
+                    btnText.textContent = 'Use My Live GPS';
+                    const isPolicyBlocked = (err.message || '').toLowerCase().includes('permissions policy');
+                    errEl.innerHTML = isPolicyBlocked
+                        ? 'Live GPS is blocked inside this preview window. Open this file in Safari/Chrome for live GPS, or paste coordinates / use the slider below.'
+                        : `GPS error: ${err.message}. Please allow location access.`;
+                    errEl.classList.remove('hidden');
+                },
+                { enableHighAccuracy: true, maximumAge: 5000, timeout: 15000 }
+            );
+        }
+
+        // --- 3c. Live Trip Broadcast Panel & Copy Pin Helper ---
+        function toggleBroadcastPanel() {
+            const panel = document.getElementById('broadcastPanel');
+            panel.classList.toggle('hidden');
+            lucide.createIcons();
+        }
+
+        function copyShareableCoords() {
+            const [lat, lon] = currentDaughterPos;
+            const tripCode = (document.getElementById('tripCodeInput').value || 'pei-glacebay').trim();
+            const text = `${lat.toFixed(5)}, ${lon.toFixed(5)}`;
+            const statusEl = document.getElementById('broadcastStatus');
+
+            const temp = document.createElement('textarea');
+            temp.value = text;
+            document.body.appendChild(temp);
+            temp.select();
+            try {
+                document.execCommand('copy');
+                statusEl.textContent = `Copied "${text}" for trip "${tripCode}"! Paste into the tracker or text it.`;
+            } catch (e) {
+                statusEl.textContent = `Copy these coordinates: ${text}`;
+            }
+            document.body.removeChild(temp);
+            statusEl.classList.remove('hidden');
+        }
+
+        // --- 4. Open-Meteo Live Weather Integration ---
+        function decodeWeatherCode(code) {
+            if (code === 0) return { label: 'Clear', icon: 'sun' };
+            if (code <= 3) return { label: 'Cloudy', icon: 'cloud' };
+            if (code <= 48) return { label: 'Fog', icon: 'cloud-fog' };
+            if (code <= 57) return { label: 'Drizzle', icon: 'cloud-drizzle' };
+            if (code <= 67) return { label: 'Rain / Ice', icon: 'cloud-rain' };
+            if (code <= 77) return { label: 'Snow', icon: 'cloud-snow' };
+            if (code <= 82) return { label: 'Showers', icon: 'cloud-rain' };
+            if (code <= 86) return { label: 'Snow Showers', icon: 'cloud-snow' };
+            return { label: 'Storm', icon: 'cloud-lightning' };
+        }
+
+        async function fetchAllWeather() {
+            const icon = document.getElementById('refreshIcon');
+            icon.classList.add('animate-spin');
+
+            try {
+                const lats = WEATHER_POINTS.map(p => p.lat).join(',');
+                const lons = WEATHER_POINTS.map(p => p.lon).join(',');
+                const url = `https://api.open-meteo.com/v1/forecast?latitude=${lats}&longitude=${lons}&current=temperature_2m,precipitation,snowfall,weather_code,wind_speed_10m,wind_gusts_10m&wind_speed_unit=kmh&timezone=America/Halifax`;
+
+                const res = await fetch(url);
+                const data = await res.json();
+                const results = Array.isArray(data) ? data : [data];
+
+                const grid = document.getElementById('weatherGrid');
+                grid.innerHTML = '';
+
+                const stretchStats = { pei: [], mainland: [], cb: [] };
+
+                results.forEach((item, i) => {
+                    const pt = WEATHER_POINTS[i];
+                    const cur = item.current;
+                    const temp = Math.round(cur.temperature_2m);
+                    const wind = Math.round(cur.wind_speed_10m);
+                    const gust = Math.round(cur.wind_gusts_10m);
+                    const snow = cur.snowfall || 0;
+                    const wx = decodeWeatherCode(cur.weather_code);
+
+                    const isHighRisk = gust >= 70 || snow >= 1.5 || (temp <= 1 && cur.precipitation > 0.5);
+                    const isCaution = !isHighRisk && (gust >= 45 || snow > 0 || temp <= 0);
+
+                    stretchStats[pt.stretch].push({ name: pt.name, temp, wind, gust, snow, isHighRisk, isCaution, label: wx.label });
+
+                    const borderClass = isHighRisk
+                        ? 'border-rose-500/80 bg-rose-50/60 dark:bg-rose-950/30'
+                        : isCaution
+                        ? 'border-amber-400/80 bg-amber-50/50 dark:bg-amber-950/20'
+                        : 'border-slate-200 dark:border-slate-800 bg-slate-50 dark:bg-slate-800/40';
+
+                    grid.innerHTML += `
+                        <button onclick="map.setView([${pt.lat}, ${pt.lon}], 10)" class="text-left p-2.5 rounded-xl border ${borderClass} hover:scale-[1.02] transition cursor-pointer flex flex-col gap-1">
+                            <div class="flex items-center justify-between">
+                                <span class="text-[11px] font-bold truncate">${pt.name}</span>
+                                <i data-lucide="${wx.icon}" class="w-3.5 h-3.5 text-sky-500 shrink-0"></i>
+                            </div>
+                            <div class="text-lg font-extrabold leading-none">${temp}&deg;C</div>
+                            <div class="text-[10px] text-slate-600 dark:text-slate-400 leading-tight">
+                                Wind ${wind} <span class="font-semibold">(G${gust})</span> km/h
+                            </div>
+                            <div class="text-[10px] font-medium ${snow > 0 ? 'text-sky-600 dark:text-sky-400' : 'text-slate-500 dark:text-slate-400'}">
+                                ${snow > 0 ? `Snow: ${snow} cm/h` : wx.label}
+                            </div>
+                        </button>
+                    `;
+                });
+
+                updateStretchSummary('pei', stretchStats.pei, 'Bridge Gusts');
+                updateStretchSummary('mainland', stretchStats.mainland, 'Cobequid Pass');
+                updateStretchSummary('cb', stretchStats.cb, 'Canso Causeway');
+
+                const nowStr = new Date().toLocaleTimeString([], { hour: '2-digit', minute: '2-digit' });
+                document.getElementById('lastUpdatedBadge').innerHTML = `<span class="w-2 h-2 rounded-full bg-emerald-500"></span> Live • ${nowStr}`;
+                lucide.createIcons();
+            } catch (err) {
+                console.error('Weather fetch failed:', err);
+                document.getElementById('lastUpdatedBadge').innerHTML = `<span class="w-2 h-2 rounded-full bg-rose-500"></span> Weather Offline`;
+            } finally {
+                icon.classList.remove('animate-spin');
+            }
+        }
+
+        function updateStretchSummary(id, list, highlightName) {
+            const badge = document.getElementById(`badge-${id}`);
+            const desc = document.getElementById(`desc-${id}`);
+            const hasHigh = list.some(x => x.isHighRisk);
+            const hasCaution = list.some(x => x.isCaution);
+            const maxGust = Math.max(...list.map(x => x.gust));
+            const minTemp = Math.min(...list.map(x => x.temp));
+
+            if (hasHigh) {
+                badge.textContent = 'HIGH RISK • Consider Hotel';
+                badge.className = 'text-[11px] font-bold px-2.5 py-1 rounded-full bg-rose-100 dark:bg-rose-900/60 text-rose-700 dark:text-rose-300';
+                desc.textContent = `Severe gusts up to ${maxGust} km/h or heavy snow/icing detected near ${highlightName}. Consider delaying or stopping at a hub.`;
+            } else if (hasCaution) {
+                badge.textContent = 'CAUTION • Winter Conditions';
+                badge.className = 'text-[11px] font-bold px-2.5 py-1 rounded-full bg-amber-100 dark:bg-amber-900/60 text-amber-700 dark:text-amber-300';
+                desc.textContent = `Temps near ${minTemp}°C with gusts up to ${maxGust} km/h. Monitor cameras near ${highlightName} before committing.`;
+            } else {
+                badge.textContent = 'CLEAR • Good to Drive';
+                badge.className = 'text-[11px] font-bold px-2.5 py-1 rounded-full bg-emerald-100 dark:bg-emerald-900/60 text-emerald-700 dark:text-emerald-300';
+                desc.textContent = `Favorable conditions along this stretch. Peak gusts around ${maxGust} km/h, temps down to ${minTemp}°C.`;
+            }
+        }
+
+        function toggleTheme() {
+            document.documentElement.classList.toggle('dark');
+        }
+
+        // Boot App
+        window.onload = function () {
+            lucide.createIcons();
+            initMap();
+            fetchAllWeather();
+        };
+    </script>
+</body>
+</html>
